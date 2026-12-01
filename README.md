@@ -1,4 +1,4 @@
-# Eaton / Scantronic Local BMS for Home Assistant
+# Eaton / Scantronic Local BMS for Home Assistant - Customised
 
 ![i-on BMS integration logo](custom_components/eaton_bms/brand/logo.png)
 
