@@ -104,14 +104,21 @@ def parse_frame(frame: str) -> Event | None:
     return Event(kind, "\n".join(data)) if kind else None
 
 
-def indexed(items: Any, numeric: bool = True) -> dict[str, dict]:
+def indexed(items: Any, numeric: bool = True, *, unique: bool = False) -> dict[str, dict]:
     if not isinstance(items, list):
         raise BmsError("Unexpected BMS list response")
     result = {}
     for item in items:
-        if not isinstance(item, dict) or not str(item.get("id", "")) or (numeric and not str(item.get("id", "")).isdigit()):
-            raise BmsError("Unexpected BMS item identifier")
-        result[str(int(item["id"])) if numeric else str(item["id"])] = dict(item)
+        if not isinstance(item, dict):
+            raise BmsError("Unexpected BMS item")
+        identifier = str(item.get("id", ""))
+        if numeric:
+            if not re.fullmatch(r"[0-9]{1,16}", identifier):
+                raise BmsError("Unexpected BMS item identifier")
+            identifier = str(int(identifier))
+        if not identifier or (unique and identifier in result):
+            raise BmsError("Missing or duplicate BMS item identifier")
+        result[identifier] = dict(item)
     return result
 
 
@@ -124,7 +131,7 @@ def zone_flags(zone: dict) -> dict:
 def apply_event(snapshot: dict, event: Event) -> tuple[dict, tuple[str, str] | None]:
     """Return a new snapshot; preserve independent open/tamper/omit flags."""
     if event.kind == "zone":
-        match = re.fullmatch(r"([0-9]+)\n(open|open_restore|tamper|tamper_restore|omit|omit_restore)\s*", event.data)
+        match = re.fullmatch(r"([0-9]{1,16})\n(open|open_restore|tamper|tamper_restore|omit|omit_restore)\s*", event.data)
         if not match:
             return snapshot, None
         identifier, transition = str(int(match[1])), match[2]
@@ -142,15 +149,21 @@ def apply_event(snapshot: dict, event: Event) -> tuple[dict, tuple[str, str] | N
     if event.kind in ("partition", "output"):
         try:
             item = json.loads(event.data)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return snapshot, None
-        if not isinstance(item, dict) or not str(item.get("id", "")).isdigit():
+        if not isinstance(item, dict) or not re.fullmatch(r"[0-9]{1,16}", str(item.get("id", ""))):
             return snapshot, None
         group = "partitions" if event.kind == "partition" else "outputs"
         identifier = str(int(item["id"]))
         if identifier not in snapshot[group]:
             return snapshot, None
         previous = dict(snapshot[group][identifier])
+        if group == "partitions":
+            if ("state" in item and not isinstance(item["state"], str)
+                    or "in-alarm" in item and not isinstance(item["in-alarm"], bool)):
+                return snapshot, None
+            if "state" in item and item["state"] != previous.get("state"):
+                previous.pop("time-to-exit", None)
         if group == "partitions" and (item.get("in-alarm") is False or
                 item.get("in-alarm") is True and previous.get("in-alarm") is not True):
             # A new episode must not inherit the previous alarm's reported cause.
@@ -213,7 +226,7 @@ class BmsClient:
                         raise BmsError("Oversized BMS response")
                     try:
                         result = json.loads(raw)
-                    except (ValueError, UnicodeError):
+                    except (ValueError, RecursionError):
                         if response.status == 409:
                             self._status(409)
                         raise BmsError("Expected a JSON BMS response") from None
@@ -239,15 +252,27 @@ class BmsClient:
             raise BmsError("Unexpected system response")
         return result
 
+    async def partitions(self) -> dict:
+        """Read only partition status using the existing locked HTTPS session."""
+        partitions = indexed(await self._request("GET", "/system/partitions/"), unique=True)
+        if not partitions:
+            raise BmsError("Empty BMS partition response")
+        for identifier, status in partitions.items():
+            if not 1 <= int(identifier) <= 100:
+                raise BmsError("Unsupported partition identifier")
+            if not isinstance(status.get("state"), str) or not status["state"].strip():
+                raise BmsError("Missing partition state")
+            if not isinstance(status.get("in-alarm"), bool):
+                raise BmsError("Missing partition alarm flag")
+        return partitions
+
     async def snapshot(self) -> dict:
         if self._system_cache is None:
             self._system_cache = await self.system()
         system = self._system_cache
-        partitions = indexed(await self._request("GET", "/system/partitions/"))
+        partitions = await self.partitions()
         zones = {}
         for identifier in partitions:
-            if int(identifier) <= 0 or int(identifier) > 100:
-                raise BmsError("Unsupported partition identifier")
             items = indexed(await self._request("GET", f"/system/partitions-{identifier}/zones/"))
             for zone_id, item in items.items():
                 groups = zones.get(zone_id, {}).get("partitions", [])
