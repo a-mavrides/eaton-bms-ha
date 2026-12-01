@@ -6,6 +6,16 @@ A fully local Home Assistant custom integration for Eaton / Scantronic i-on
 alarm panels exposing the BMS API. No Control4 controller, cloud account, MQTT
 broker or additional alarm hardware is required.
 
+## Fork Notes
+
+This fork adds faster alarm status feedback and direct Part D arming for the Eaton Scantronic i-on40H+.
+
+- Faster keypad feedback. During testing on firmware 7.07.01, zone events arrived immediately, but physical keypad changes could take around 46 seconds to appear in Home Assistant. The integration now checks partition status every three seconds using the existing HTTPS session. Live zone events, heartbeats and the 60-second full system check continue as before.
+
+- Part D arming. Home Assistant’s Arm Custom Bypass action sends the panel’s partset-d command using the normal alarm user PIN. Home Assistant displays the state confirmed by the panel.
+
+- More reliable state updates. Newer live events take precedence over older poll responses. Repeated exit-time readings preserve the countdown, and cached alarm details from a previous incident are excluded when recording a new alarm.
+
 ## Features
 
 - Live PIR/zone feedback, including wired expanders, while the alarm is disarmed.
