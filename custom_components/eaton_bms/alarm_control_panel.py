@@ -29,7 +29,8 @@ class PartitionAlarm(BmsEntity, AlarmControlPanelEntity):
     _attr_code_arm_required = True
     _attr_supported_features = (AlarmControlPanelEntityFeature.ARM_AWAY |
                                 AlarmControlPanelEntityFeature.ARM_HOME |
-                                AlarmControlPanelEntityFeature.ARM_NIGHT)
+                                AlarmControlPanelEntityFeature.ARM_NIGHT|
+                                AlarmControlPanelEntityFeature.ARM_CUSTOM_BYPASS)
 
     def __init__(self, coordinator, identifier):
         super().__init__(coordinator, f"partition_{identifier}")
@@ -110,3 +111,6 @@ class PartitionAlarm(BmsEntity, AlarmControlPanelEntity):
 
     async def async_alarm_arm_night(self, code=None):
         await self._command(self.night_mode, code)
+        
+    async def async_alarm_arm_custom_bypass(self, code=None) :
+        await self._command("partset-d", code)
