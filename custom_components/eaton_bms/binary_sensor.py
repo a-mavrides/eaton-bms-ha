@@ -1,15 +1,31 @@
 """Live zones, readiness, panel problems, individual faults and connection status."""
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
+from homeassistant.helpers import entity_registry as er
+
 from .api import blocking_reasons, equipment_faults, fault_description
-from .const import CONF_ZONE_TYPES
+from .const import CONF_ZONE_TYPES, DOMAIN
 from .entity import BmsEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     known = {group: set() for group in ("zones", "outputs", "partitions", "faults")}
-    async_add_entities([ConnectionSensor(coordinator), PanelProblem(coordinator)])
+    # Faults are discovered only while reported. Restore their identities on reload.
+    prefix = f"{entry.entry_id}_fault_"
+    registry = er.async_get(hass)
+    initial_faults = equipment_faults(coordinator.data)
+    restored = []
+    for record in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if record.platform != DOMAIN or record.domain != "binary_sensor":
+            continue
+        if not record.unique_id.startswith(prefix):
+            continue
+        identifier = record.unique_id[len(prefix):]
+        if identifier and identifier not in initial_faults:
+            restored.append(FaultSensor(coordinator, identifier, record.original_name))
+            known["faults"].add(identifier)
+    async_add_entities([*restored, ConnectionSensor(coordinator), PanelProblem(coordinator)])
     def discover():
         entities = []
         for group in known:
@@ -142,10 +158,19 @@ class FaultSensor(BmsEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
-    def __init__(self, coordinator, identifier):
+    def __init__(self, coordinator, identifier, original_name=None):
         super().__init__(coordinator, f"fault_{identifier}")
         self.identifier = identifier
-        self._attr_name = fault_description(coordinator.data["faults"][identifier], coordinator.data["zones"])
+        fault = coordinator.data["faults"].get(identifier)
+        self._attr_name = (
+            fault_description(fault, coordinator.data["zones"]) if fault is not None
+            else original_name or f"Fault {identifier}"
+        )
+
+    @property
+    def available(self):
+        return super().available and bool(self.coordinator.data.get("faults_supported"))
+
     @property
     def is_on(self):
         if not self.coordinator.data.get("faults_supported"):
