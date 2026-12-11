@@ -1,15 +1,31 @@
 """Live zones, readiness, panel problems, individual faults and connection status."""
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
+from homeassistant.helpers import entity_registry as er
+
 from .api import blocking_reasons, equipment_faults, fault_description
-from .const import CONF_ZONE_TYPES
+from .const import CONF_ZONE_TYPES, DOMAIN
 from .entity import BmsEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     known = {group: set() for group in ("zones", "outputs", "partitions", "faults")}
-    async_add_entities([ConnectionSensor(coordinator), PanelProblem(coordinator)])
+    # Faults are discovered only while reported. Restore their identities on reload.
+    prefix = f"{entry.entry_id}_fault_"
+    registry = er.async_get(hass)
+    initial_faults = equipment_faults(coordinator.data)
+    restored = []
+    for record in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if record.platform != DOMAIN or record.domain != "binary_sensor":
+            continue
+        if not record.unique_id.startswith(prefix):
+            continue
+        identifier = record.unique_id[len(prefix):]
+        if identifier and identifier not in initial_faults:
+            restored.append(FaultSensor(coordinator, identifier, record.original_name))
+            known["faults"].add(identifier)
+    async_add_entities([*restored, PartitionStale(coordinator), ConnectionSensor(coordinator), PanelProblem(coordinator)])
     def discover():
         entities = []
         for group in known:
@@ -43,9 +59,19 @@ class ZoneSensor(BmsEntity, BinarySensorEntity):
             self._attr_entity_registry_enabled_default = False
         else:
             kind = coordinator.config_entry.options.get(CONF_ZONE_TYPES, {}).get(identifier, "motion")
-            self._attr_device_class = {"motion": BinarySensorDeviceClass.MOTION,
-                "door": BinarySensorDeviceClass.DOOR, "window": BinarySensorDeviceClass.WINDOW,
-                "opening": BinarySensorDeviceClass.OPENING}.get(kind, BinarySensorDeviceClass.MOTION)
+            self._attr_device_class = {
+                "fire": BinarySensorDeviceClass.SAFETY,
+                "motion": BinarySensorDeviceClass.MOTION,
+                "door": BinarySensorDeviceClass.DOOR,
+                "window": BinarySensorDeviceClass.WINDOW,
+                "opening": BinarySensorDeviceClass.OPENING,
+                "perimeter": None,
+                "technical": BinarySensorDeviceClass.PROBLEM,
+                "hua": BinarySensorDeviceClass.SAFETY,
+            }.get(kind, BinarySensorDeviceClass.MOTION)
+            if kind in ("fire", "perimeter", "technical", "hua"):
+                self._attr_icon = {"fire": "mdi:fire", "perimeter": "mdi:fence",
+                                   "technical": "mdi:tools", "hua": "mdi:alarm-light"}[kind]
 
     @property
     def name(self):
@@ -79,6 +105,29 @@ class OutputSensor(BmsEntity, BinarySensorEntity):
     @property
     def is_on(self):
         return self.coordinator.data["outputs"].get(self.identifier, {}).get("state") == "on"
+
+
+class PartitionStale(BmsEntity, BinarySensorEntity):
+    _attr_name = "Partition status"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator, "partition_status_stale")
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def is_on(self):
+        return self.coordinator.partition_stale
+
+    @property
+    def extra_state_attributes(self):
+        if self.is_on and self.coordinator.last_partition_read:
+            return {"last_successful_read": self.coordinator.last_partition_read.isoformat()}
+        return {}
 
 
 class ConnectionSensor(BmsEntity, BinarySensorEntity):
@@ -142,10 +191,19 @@ class FaultSensor(BmsEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
-    def __init__(self, coordinator, identifier):
+    def __init__(self, coordinator, identifier, original_name=None):
         super().__init__(coordinator, f"fault_{identifier}")
         self.identifier = identifier
-        self._attr_name = fault_description(coordinator.data["faults"][identifier], coordinator.data["zones"])
+        fault = coordinator.data["faults"].get(identifier)
+        self._attr_name = (
+            fault_description(fault, coordinator.data["zones"]) if fault is not None
+            else original_name or f"Fault {identifier}"
+        )
+
+    @property
+    def available(self):
+        return super().available and bool(self.coordinator.data.get("faults_supported"))
+
     @property
     def is_on(self):
         if not self.coordinator.data.get("faults_supported"):

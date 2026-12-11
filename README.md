@@ -10,8 +10,9 @@ broker or additional alarm hardware is required.
 
 - Live PIR/zone feedback, including wired expanders, while the alarm is disarmed.
 - Partition status and explicit PIN-required Full set, Part set and Unset actions.
-- Configurable Home/Night mappings to the panel's existing part sets.
-- Motion, door, window or opening sensor classes for zones; optional tamper diagnostics.
+- Configurable Home/Night/Custom Bypass mappings, including Part D arming.
+- Fire, motion, door, window, opening, perimeter, technical and panic zone display types.
+- Optional partition polling for keypad feedback; optional tamper diagnostics.
 - Panel faults, active alarms, full-set readiness and blocked-arm reasons.
 - Open-zone notices are kept separate from equipment faults.
 - Read-only programmable output status; it is not a physical door/lock sensor.
@@ -22,6 +23,15 @@ broker or additional alarm hardware is required.
 - Optional room-occupancy helper example in `examples/`.
 
 Independently developed; not an official Eaton or Control4 product. MIT licensed.
+
+## Changes in 0.4.0
+
+Selected improvements are adapted from [@vantech14's fork](https://github.com/vantech14/eaton-scantronic-alarm-monitor-control):
+fault-sensor restoration, Custom Bypass controls, zone display types, Last Alarm
+timestamp recovery, response validation, countdown fixes and partition polling.
+The `eaton_bms` domain, existing entity identities, saved alarm-history format
+and original alarm-cause handling are preserved. No configuration migration is needed.
+Keep the existing integration entry when updating.
 
 ## Installation
 
@@ -73,12 +83,30 @@ BMS credentials are stored in HA's integration configuration.
 | Away | Full set (`fullset`) |
 | Home | Part set B (`partset-b`), default mapping |
 | Night | Part set C (`partset-c`), default mapping |
+| Custom Bypass | Part set D (`partset-d`), default mapping |
 | Disarm | Unset (`unset`) |
 
-Use **Configure** to map Home/Night to `partset-b`, `partset-c`, `partset-d`, or
+Use **Configure** to map Home/Night/Custom Bypass to distinct `partset-b`, `partset-c`, `partset-d`, or
 `partset`. The panel determines zone membership in those modes; the integration
 never reprograms it. Commands are not retried automatically or used to force/bypass
 faults. State changes come from panel feedback, not an assumed command success.
+
+Existing Home/Night preferences are retained. For a legacy installation already
+using Part D for Home or Night, Custom Bypass defaults to an unused part set.
+
+### Optional partition polling
+
+Under **Configure**, set **Partition polling interval** to **0** (the default) to
+disable extra polling, or **3–300 seconds** to read partition status between full
+checks. This improves keypad feedback when the panel does not send an event.
+The SSE stream remains live and full reconciliation still runs every 60 seconds.
+At three seconds, polling adds up to 20 reads per minute. Background polls use a
+five-second HTTP timeout, share the existing verified connection and back off
+after failures. Commands can wait for an in-flight read; they are never retried automatically.
+
+The **Partition status** diagnostic reports a problem after no valid partition
+read for the greater of 30 seconds or twice the polling interval. With extra
+polling disabled, the threshold is 120 seconds. It clears on a successful read.
 
 Phone notifications require a separate HA automation watching the alarm entity's
 `triggered` state. No notifications or control automations are created automatically.
@@ -88,6 +116,9 @@ Phone notifications require a separate HA automation watching the alarm entity's
 - Zones default to motion sensors. Change their display type through Configure;
   their unique identity stays the same. New zones are discovered during refreshes.
 - Zone tamper and individual equipment-fault entities are disabled by default.
+- Previously discovered equipment-fault sensors retain their IDs after a restart,
+  including when their fault cleared while HA was stopped. Unsupported fault data
+  makes them unavailable instead of reporting a false clear state.
 - **Ready for full set** is derived from live zone readings and blocking panel
   faults, with `blocking_reasons` attributes. It applies to full set only and is
   not a guarantee the panel will accept a command.
@@ -97,7 +128,9 @@ Phone notifications require a separate HA automation watching the alarm entity's
 - **Exit countdown** needs panel-reported `time-to-exit`. Countdown reaching zero
   does not mark the alarm armed; the alarm entity waits for panel feedback.
 - **Last alarm** records when HA first observed the episode, reported type and
-  explicit zone references. It persists locally after clearance/restart. It is
+  explicit zone references. It persists locally after clearance/restart. If the
+  integration history is missing, its timestamp can fall back to HA's saved state.
+  It is
   not a reconstruction of the panel's historical log; events during downtime may
   be missed.
 - **Triggering zone** displays `Not reported` during an alarm without an explicit

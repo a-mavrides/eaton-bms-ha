@@ -56,6 +56,8 @@ async def panel(tmp_path, socket_enabled):
             result["partition"]["state"] = data["state"]
             return web.json_response(result["partition"])
         assert auth.login == "1234"
+        if request.path == "/system/partitions/" and "partition_hook" in result:
+            return await result["partition_hook"](request)
         if request.path == "/system/":
             return web.json_response({"name": "Test House", "type": "i-on40H+", "partitions": ["1"]})
         if request.path == "/system/partitions/":

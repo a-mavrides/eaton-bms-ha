@@ -239,7 +239,8 @@ async def test_duplicate_and_options_flow(hass, panel):
                                                               {"home_mode": "partset-b", "night_mode": "partset-b"})
     assert result["errors"] == {"base": "different_modes_required"}
     result = await hass.config_entries.options.async_configure(flow["flow_id"],
-                                                              {"home_mode": "partset", "night_mode": "partset-d"})
+                                                              {"home_mode": "partset", "night_mode": "partset-d",
+                                                               "custom_mode": "partset-b"})
     assert result["step_id"] == "zones"
     result = await hass.config_entries.options.async_configure(flow["flow_id"], {})
     assert result["type"] == "create_entry"

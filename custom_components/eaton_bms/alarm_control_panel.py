@@ -6,7 +6,7 @@ from homeassistant.components.alarm_control_panel import (
 from homeassistant.exceptions import HomeAssistantError
 
 from .api import BmsAuthError, BmsError, blocking_reasons
-from .const import CONF_HOME_MODE, CONF_NIGHT_MODE
+from .const import CONF_HOME_MODE, CONF_NIGHT_MODE, custom_mode
 from .entity import BmsEntity
 
 PARALLEL_UPDATES = 1
@@ -29,7 +29,8 @@ class PartitionAlarm(BmsEntity, AlarmControlPanelEntity):
     _attr_code_arm_required = True
     _attr_supported_features = (AlarmControlPanelEntityFeature.ARM_AWAY |
                                 AlarmControlPanelEntityFeature.ARM_HOME |
-                                AlarmControlPanelEntityFeature.ARM_NIGHT)
+                                AlarmControlPanelEntityFeature.ARM_NIGHT |
+                                AlarmControlPanelEntityFeature.ARM_CUSTOM_BYPASS)
 
     def __init__(self, coordinator, identifier):
         super().__init__(coordinator, f"partition_{identifier}")
@@ -43,6 +44,10 @@ class PartitionAlarm(BmsEntity, AlarmControlPanelEntity):
     @property
     def night_mode(self):
         return self.coordinator.config_entry.options.get(CONF_NIGHT_MODE, "partset-c")
+
+    @property
+    def custom_mode(self):
+        return custom_mode(self.coordinator.config_entry.options)
 
     @property
     def available(self):
@@ -75,7 +80,7 @@ class PartitionAlarm(BmsEntity, AlarmControlPanelEntity):
         data = self.coordinator.data["partitions"].get(self.identifier, {})
         return {"partition_id": self.identifier, "panel_state": data.get("state"),
                 "in_alarm": data.get("in-alarm", False), "time_to_exit": data.get("time-to-exit"),
-                "home_mode": self.home_mode, "night_mode": self.night_mode,
+                "home_mode": self.home_mode, "night_mode": self.night_mode, "custom_mode": self.custom_mode,
                 "blocking_reasons": blocking_reasons(self.coordinator.data, self.identifier),
                 "last_command_error": self.coordinator.last_command_errors.get(self.identifier)}
 
@@ -110,3 +115,6 @@ class PartitionAlarm(BmsEntity, AlarmControlPanelEntity):
 
     async def async_alarm_arm_night(self, code=None):
         await self._command(self.night_mode, code)
+
+    async def async_alarm_arm_custom_bypass(self, code=None):
+        await self._command(self.custom_mode, code)

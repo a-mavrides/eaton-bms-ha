@@ -10,8 +10,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import selector
 
 from .api import BmsAuthError, BmsCertificateError, BmsClient, BmsError, discover_fingerprint
-from .const import (CONF_FINGERPRINT, CONF_HOME_MODE, CONF_NIGHT_MODE, CONF_PIN,
-                    CONF_ZONE_TYPES, DEFAULT_PORT, DOMAIN, PART_MODES, ZONE_TYPES)
+from .const import (CONF_CUSTOM_MODE, CONF_FINGERPRINT, CONF_HOME_MODE, CONF_NIGHT_MODE,
+                    CONF_PARTITION_POLL_INTERVAL, CONF_PIN, CONF_ZONE_TYPES,
+                    DEFAULT_PARTITION_POLL_INTERVAL, DEFAULT_PORT, DOMAIN,
+                    MAX_PARTITION_POLL_INTERVAL, MIN_PARTITION_POLL_INTERVAL,
+                    PART_MODES, ZONE_TYPES, custom_mode)
 
 
 def schema(defaults=None):
@@ -118,14 +121,20 @@ class BmsOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         errors = {}
         if user_input is not None:
-            if user_input[CONF_HOME_MODE] == user_input[CONF_NIGHT_MODE]:
+            if len({user_input[key] for key in (CONF_HOME_MODE, CONF_NIGHT_MODE, CONF_CUSTOM_MODE)}) != 3:
                 errors["base"] = "different_modes_required"
+            elif 0 < user_input[CONF_PARTITION_POLL_INTERVAL] < MIN_PARTITION_POLL_INTERVAL:
+                errors["base"] = "invalid_poll_interval"
             else:
                 self._options = {**self.config_entry.options, **user_input}
                 return await self.async_step_zones()
         return self.async_show_form(step_id="init", errors=errors, data_schema=vol.Schema({
             vol.Required(CONF_HOME_MODE, default=self.config_entry.options.get(CONF_HOME_MODE, "partset-b")): vol.In(PART_MODES),
             vol.Required(CONF_NIGHT_MODE, default=self.config_entry.options.get(CONF_NIGHT_MODE, "partset-c")): vol.In(PART_MODES),
+            vol.Required(CONF_CUSTOM_MODE, default=custom_mode(self.config_entry.options)): vol.In(PART_MODES),
+            vol.Required(CONF_PARTITION_POLL_INTERVAL, default=self.config_entry.options.get(
+                CONF_PARTITION_POLL_INTERVAL, DEFAULT_PARTITION_POLL_INTERVAL)):
+                vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_PARTITION_POLL_INTERVAL)),
         }))
 
     async def async_step_zones(self, user_input=None):
@@ -137,7 +146,7 @@ class BmsOptionsFlow(config_entries.OptionsFlow):
         types = self.config_entry.options.get(CONF_ZONE_TYPES, {})
         fields = {vol.Required(identifier, default=types.get(identifier, "motion")):
                   selector.SelectSelector(selector.SelectSelectorConfig(options=[
-                      {"value": value, "label": value.capitalize()} for value in ZONE_TYPES]))
+                      {"value": value, "label": "Panic" if value == "hua" else value.capitalize()} for value in ZONE_TYPES]))
                   for identifier in zones}
         names = "\n".join(f"{identifier}: {zone.get('name', 'Zone')}" for identifier, zone in zones.items())
         return self.async_show_form(step_id="zones", data_schema=vol.Schema(fields),
