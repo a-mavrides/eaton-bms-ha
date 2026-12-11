@@ -183,7 +183,7 @@ async def test_existing_registry_ids_survive_upgrade(hass, panel):
     ):
         unique_id = f"{entry.entry_id}_{key}"
         record = registry.async_get_or_create(domain, DOMAIN, unique_id,
-            suggested_object_id=object_id, config_entry_id=entry.entry_id)
+            suggested_object_id=object_id, config_entry=entry)
         existing[unique_id] = record.entity_id
     assert await hass.config_entries.async_setup(entry.entry_id)
     try:

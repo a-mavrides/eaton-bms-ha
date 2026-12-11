@@ -242,8 +242,23 @@ async def test_real_http_errors_and_reconnect(hass, client, panel):
 
 
 async def test_poll_timeout_is_shorter_than_command_timeout(hass, client, panel):
+    from aiohttp import web
     c = await setup(hass, client)
-    request = client._request
-    with patch.object(client, "_request", AsyncMock(wraps=request)) as read:
-        await c._poll_partitions()
-        read.assert_awaited_once_with("GET", "/system/partitions/", timeout=5)
+    c._stream_open = c.stream_connected = True
+    resume = asyncio.Event()
+
+    async def stalled(request):
+        await resume.wait()
+        return web.json_response([panel["partition"]])
+
+    panel["partition_hook"] = stalled
+    try:
+        with patch.object(module, "_PARTITION_POLL_TIMEOUT", .05):
+            with pytest.raises(BmsError, match="Unable to communicate"):
+                await asyncio.wait_for(c._poll_partitions(), 1)
+        panel.pop("partition_hook")
+        # A timed-out read releases the shared request lock for user commands.
+        await asyncio.wait_for(PartitionAlarm(c, "1").async_alarm_arm_away("5678"), 1)
+        assert c.data["partitions"]["1"]["state"] == "fullset"
+    finally:
+        resume.set()
