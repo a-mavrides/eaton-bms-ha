@@ -3,6 +3,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.const import UnitOfTime
 from homeassistant.core import callback
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from datetime import timedelta
@@ -104,9 +105,22 @@ class ExitCountdown(BmsEntity, SensorEntity):
                 "panel_state": self.coordinator.data["partitions"].get(self.identifier, {}).get("state")}
 
 
-class LastAlarm(BmsEntity, SensorEntity):
+class LastAlarm(BmsEntity, SensorEntity, RestoreEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_icon = "mdi:alarm-light-outline"
+    _restored_record = None
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        if not self.coordinator.last_alarms.get(self.identifier):
+            saved = await self.async_get_last_state()
+            if saved and dt_util.parse_datetime(saved.state):
+                self._restored_record = {"observed_at": saved.state, "partition_id": self.identifier}
+
+    @property
+    def _record(self):
+        return self.coordinator.last_alarms.get(self.identifier) or self._restored_record or {}
+
     def __init__(self, coordinator, identifier):
         super().__init__(coordinator, f"partition_{identifier}_last_alarm")
         self.identifier = identifier
@@ -116,12 +130,11 @@ class LastAlarm(BmsEntity, SensorEntity):
         return True
     @property
     def native_value(self):
-        value = self.coordinator.last_alarms.get(self.identifier, {}).get("observed_at")
+        value = self._record.get("observed_at")
         return dt_util.parse_datetime(value) if value else None
     @property
     def extra_state_attributes(self):
-        record = self.coordinator.last_alarms.get(self.identifier, {})
-        return {**record, "time_source": "first_observed_by_home_assistant"}
+        return {**self._record, "time_source": "first_observed_by_home_assistant"}
 
 
 class TriggeringZone(BmsEntity, SensorEntity):

@@ -57,11 +57,13 @@
   "options": {
     "step": {
       "init": {
-        "title": "Choose panel part-set mappings",
-        "description": "Away uses full set. Home and Night use the part sets already configured on your alarm. This does not change which zones belong to a part set.",
+        "title": "Panel controls and status updates",
+        "description": "Home, Night and Custom Bypass use the panel's existing part sets. Optional polling picks up keypad changes when no event is sent. Set the interval to 0 to disable extra polling, or 3–300 seconds to enable it. Full status checks still run every 60 seconds.",
         "data": {
           "home_mode": "Home mode",
-          "night_mode": "Night mode"
+          "night_mode": "Night mode",
+          "custom_mode": "Custom bypass mode",
+          "partition_poll_interval": "Partition polling interval (seconds; 0 disables)"
         }
       },
       "zones": {
@@ -70,7 +72,8 @@
       }
     },
     "error": {
-      "different_modes_required": "Choose different part sets for Home and Night."
+      "different_modes_required": "Choose different part sets for Home, Night and Custom Bypass.",
+      "invalid_poll_interval": "Use 0 to disable extra polling, or an interval from 3 to 300 seconds."
     }
   }
 }
