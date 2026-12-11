@@ -148,8 +148,9 @@ class BmsCoordinator(DataUpdateCoordinator):
     def _arm_stale_timer(self):
         if self._stale_timer:
             self._stale_timer.cancel()
-        # With extra polling disabled, full snapshots still read every minute.
-        threshold = max(30, 2 * (self.partition_poll_interval or 60))
+        # Full snapshots still read every minute, including with slower/disabled polls.
+        read_interval = min(self.partition_poll_interval or 60, 60)
+        threshold = max(30, 2 * read_interval)
         self._stale_timer = self.hass.loop.call_later(threshold, self._mark_stale)
 
     def _mark_stale(self):

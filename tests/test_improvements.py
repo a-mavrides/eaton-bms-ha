@@ -114,7 +114,7 @@ async def test_disabled_polling_keeps_existing_background_tasks(hass, client, pa
     assert all(task.done() for task in tasks) and c._stale_timer is None
 
 
-@pytest.mark.parametrize(("interval", "threshold"), [(0, 120), (3, 30), (60, 120), (300, 600)])
+@pytest.mark.parametrize(("interval", "threshold"), [(0, 120), (3, 30), (60, 120), (300, 120)])
 async def test_health_threshold_follows_interval(hass, client, panel, interval, threshold):
     _, c = await setup(hass, client, panel, {"partition_poll_interval": interval})
     with patch.object(hass.loop, "call_later") as timer:

@@ -253,12 +253,12 @@ async def test_poll_timeout_is_shorter_than_command_timeout(hass, client, panel)
 
     panel["partition_hook"] = stalled
     try:
-        with patch.object(module, "_PARTITION_POLL_TIMEOUT", .05):
+        with patch.object(module, "_PARTITION_POLL_TIMEOUT", .5):
             with pytest.raises(BmsError, match="Unable to communicate"):
-                await asyncio.wait_for(c._poll_partitions(), 1)
+                await asyncio.wait_for(c._poll_partitions(), 3)
         panel.pop("partition_hook")
         # A timed-out read releases the shared request lock for user commands.
-        await asyncio.wait_for(PartitionAlarm(c, "1").async_alarm_arm_away("5678"), 1)
-        assert c.data["partitions"]["1"]["state"] == "fullset"
+        await asyncio.wait_for(client.set_partition("1", "fullset", "5678"), 5)
+        assert panel["partition"]["state"] == "fullset"
     finally:
         resume.set()

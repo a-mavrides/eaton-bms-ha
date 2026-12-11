@@ -105,8 +105,9 @@ five-second HTTP timeout, share the existing verified connection and back off
 after failures. Commands can wait for an in-flight read; they are never retried automatically.
 
 The **Partition status** diagnostic reports a problem after no valid partition
-read for the greater of 30 seconds or twice the polling interval. With extra
-polling disabled, the threshold is 120 seconds. It clears on a successful read.
+read for the greater of 30 seconds or twice the expected read interval. The
+60-second full checks cap this threshold at 120 seconds, including when extra
+polling is disabled. It clears on a successful read.
 
 Phone notifications require a separate HA automation watching the alarm entity's
 `triggered` state. No notifications or control automations are created automatically.
